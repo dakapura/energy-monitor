@@ -844,10 +844,12 @@
     }
 
     .app.auto-only .form-panel,
-    .app.auto-only .rate-panel,
     .app.auto-only .table-panel,
-    .app.auto-only .toolbar,
-    .app.auto-only #projectedBill {
+    .app.auto-only .toolbar {
+      display: none !important;
+    }
+
+    .rate-list[hidden] {
       display: none !important;
     }
 
@@ -909,7 +911,7 @@
             <h2 id="rateTitle">요금 기준</h2>
             <button type="button" id="rateToggleBtn" class="rate-toggle-btn">더보기</button>
           </div>
-          <div class="rate-list">
+          <div class="rate-list" data-rate-utility="electricity">
             <div class="rate-block">
               <div class="rate-block-title">현재 적용</div>
               <div class="rate-rows">
@@ -953,6 +955,44 @@
                 <div class="rate-row"><span>전기요금계</span><span>기본+전력량+환경+연료</span></div>
                 <div class="rate-row"><span>부가가치세</span><span>10% 반올림</span></div>
                 <div class="rate-row"><span>전력산업기반기금</span><span>3.2% 절사</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rate-list" data-rate-utility="gas" hidden>
+            <div class="rate-block">
+              <div class="rate-block-title">구미시 주택용 도시가스 (영남에너지서비스)</div>
+              <div class="rate-rows">
+                <div class="rate-row"><span>누진 적용</span><span>없음 (단일 단가)</span></div>
+                <div class="rate-row"><span>사용료 단가</span><span>23.6062원/MJ</span></div>
+                <div class="rate-row"><span>환산 평균열량</span><span>42.22 MJ/m³</span></div>
+              </div>
+            </div>
+            <div class="rate-block">
+              <div class="rate-block-title">정액 및 부가세</div>
+              <div class="rate-rows">
+                <div class="rate-row"><span>월 기본요금</span><span>1,000원</span></div>
+                <div class="rate-row"><span>정액 항목</span><span>57원 (교체비 등)</span></div>
+                <div class="rate-row"><span>부가가치세</span><span>10% 반올림 · 10원 절사</span></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="rate-list" data-rate-utility="water" hidden>
+            <div class="rate-block">
+              <div class="rate-block-title">구미시 가정용 수도 (단지 호수 분할)</div>
+              <div class="rate-rows">
+                <div class="rate-row"><span>적용 실효단가</span><span>1,080원/m³</span></div>
+                <div class="rate-row"><span>구미 1단계 공식</span><span>1,060원/m³ (상·하·물)</span></div>
+                <div class="rate-row"><span>기본료·공용 배분</span><span>약 20원/m³ 포함</span></div>
+              </div>
+            </div>
+            <div class="rate-block">
+              <div class="rate-block-title">구미시 공식 1단계 내역</div>
+              <div class="rate-rows">
+                <div class="rate-row"><span>상수도 (0~20m³)</span><span>510원/m³</span></div>
+                <div class="rate-row"><span>하수도 (0~20m³)</span><span>380원/m³</span></div>
+                <div class="rate-row"><span>물이용부담금</span><span>170원/m³</span></div>
               </div>
             </div>
           </div>
@@ -1050,13 +1090,13 @@
         unit: "m³",
         resetDay: 16,
         autoOnly: true,
-        showBill: false,
+        showBill: true,
         lineColor: "#e8590c",
         tooltipColor: "#ffa94d",
         apiPath: "/api/kocom_gas",
         staticPath: "./kocom_gas_readings.json",
-        subtitleLocal: "매월 16일 검침 초기화 기준으로 가스 누적 사용량 추이를 자동 수집합니다.",
-        subtitleRemote: "외부 접속 모드 (읽기 전용). 매월 16일 기준 가스 누적 사용량 추이를 확인합니다."
+        subtitleLocal: "매월 16일 검침 초기화 기준으로 가스 누적 사용량과 예상 요금을 계산합니다.",
+        subtitleRemote: "외부 접속 모드 (읽기 전용). 매월 16일 기준 가스 사용량 및 예상 요금을 확인합니다."
       },
       water: {
         key: "water",
@@ -1064,13 +1104,13 @@
         unit: "m³",
         resetDay: 10,
         autoOnly: true,
-        showBill: false,
+        showBill: true,
         lineColor: "#1971c2",
         tooltipColor: "#74c0fc",
         apiPath: "/api/kocom_water",
         staticPath: "./kocom_water_readings.json",
-        subtitleLocal: "매월 10일 검침 초기화 기준으로 수도 누적 사용량 추이를 자동 수집합니다.",
-        subtitleRemote: "외부 접속 모드 (읽기 전용). 매월 10일 기준 수도 누적 사용량 추이를 확인합니다."
+        subtitleLocal: "매월 10일 검침 초기화 기준으로 수도 누적 사용량과 예상 요금을 계산합니다.",
+        subtitleRemote: "외부 접속 모드 (읽기 전용). 매월 10일 기준 수도 사용량 및 예상 요금을 확인합니다."
       }
     };
 
@@ -1118,6 +1158,16 @@
       }
     };
     const SUPER_USER_MONTHS = [7, 8, 12, 1, 2];
+    const GAS_RATE = {
+      heatValue: 42.22,    // 구미시 영남에너지서비스 10·11월 실측 평균열량 (MJ/m³)
+      unitPerMj: 23.6062,  // 주택용 사용료 단가 (원/MJ, 부가세 별도)
+      basicFee: 1000,      // 월 기본요금 (부가세 별도)
+      fixedFee: 57,        // 소액 정액 항목 (계량기 교체비 등, 부가세 별도)
+      vatRate: 0.1
+    };
+    const WATER_RATE = {
+      unitPerM3: 1080      // 구미시 옥계동 아파트 실측 실효단가 (구미 1단계 1,060원 + 기본료/공용 약 20원)
+    };
     const fmtNumber = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 2 });
     const fmtNumber1 = new Intl.NumberFormat("ko-KR", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
     const fmtWon = new Intl.NumberFormat("ko-KR", { maximumFractionDigits: 0 });
@@ -1457,6 +1507,39 @@
       };
     }
 
+    function calculateGasBill(usage) {
+      const billedUsage = Math.max(0, Number(usage) || 0);
+      const mj = billedUsage * GAS_RATE.heatValue;
+      const energyCharge = Math.floor(mj * GAS_RATE.unitPerMj);
+      const subtotal = GAS_RATE.basicFee + GAS_RATE.fixedFee + energyCharge;
+      const vat = Math.round(subtotal * GAS_RATE.vatRate);
+      const total = Math.floor((subtotal + vat) / 10) * 10;
+      return {
+        usage: billedUsage,
+        mj,
+        energyCharge,
+        subtotal,
+        vat,
+        total
+      };
+    }
+
+    function calculateWaterBill(usage) {
+      const billedUsage = Math.max(0, Number(usage) || 0);
+      const total = Math.floor((billedUsage * WATER_RATE.unitPerM3) / 10) * 10;
+      return {
+        usage: billedUsage,
+        total
+      };
+    }
+
+    function calculateUtilityBill(utilityKey, usage, cycleStart) {
+      if (utilityKey === "electricity") return calculateElectricBill(usage, cycleStart);
+      if (utilityKey === "gas") return calculateGasBill(usage);
+      if (utilityKey === "water") return calculateWaterBill(usage);
+      return null;
+    }
+
     function getMonthlySummaries() {
       const activeManual = getActiveManualReadings();
       const activeKocom = getActiveKocomReadings();
@@ -1541,8 +1624,8 @@
           const cycleDays = (group.cycleEnd - group.cycleStart) / MS_PER_DAY;
           const isInitialPhase = !hasData || elapsedDaysExact < 1.0;
           const projected = elapsedDaysExact > 0 ? (usage / elapsedDaysExact) * cycleDays : usage;
-          const projectedBill = meta.showBill ? calculateElectricBill(projected, group.cycleStart) : null;
-          const measuredBill = meta.showBill ? calculateElectricBill(usage, group.cycleStart) : null;
+          const projectedBill = meta.showBill ? calculateUtilityBill(meta.key, projected, group.cycleStart) : null;
+          const measuredBill = meta.showBill ? calculateUtilityBill(meta.key, usage, group.cycleStart) : null;
           const hasGap = elapsedDaysExact > 0 && elapsedDaysExact < (cycleDays - 0.25);
 
           return {
@@ -1628,7 +1711,7 @@
         dailyByRead: elapsedDaysForRead > 0 ? usage / elapsedDaysForRead : 0,
         dailyByTime: elapsedDaysExact > 0 ? usage / elapsedDaysExact : 0,
         projected,
-        projectedBill: meta.showBill ? calculateElectricBill(projected, cycleStart) : null,
+        projectedBill: meta.showBill ? calculateUtilityBill(meta.key, projected, cycleStart) : null,
         baseline,
         isKocom,
         hasData
@@ -1651,9 +1734,9 @@
         currentUsageTitle.textContent = "누적사용량";
         projectedUsageTitle.textContent = "월 예상 사용량";
         projectedUsage.innerHTML = `- <span class="unit">${unit}</span>`;
-        projectedBill.textContent = meta.showBill ? "예상 전기요금 -" : "";
+        projectedBill.textContent = meta.showBill ? `예상 ${meta.label}요금 -` : "";
         currentUsageHint.textContent = meta.autoOnly ? `매월 ${meta.resetDay}일 00시 자동 초기화` : "이번 검침 기간의 최신 기록";
-        if (meta.showBill) {
+        if (meta.key === "electricity") {
           rateTierSummary.textContent = "하계 300/450kWh, 기타 200/400kWh 누진";
         }
         cycleText.textContent = meta.autoOnly ? "수집된 기록이 없습니다." : "기록을 입력하면 표시됩니다.";
@@ -1670,11 +1753,14 @@
       projectedUsageTitle.textContent = `월 예상 사용량 (${Math.round(stats.cycleDays)}일)`;
       projectedUsage.innerHTML = `${fmtNumber1.format(stats.projected)} <span class="unit">${unit}</span>`;
       if (meta.showBill && stats.projectedBill) {
-        projectedBill.textContent = `예상 전기요금 ${fmtWon.format(stats.projectedBill.total)}원`;
+        projectedBill.textContent = `예상 ${meta.label}요금 ${fmtWon.format(stats.projectedBill.total)}원`;
+      } else {
+        projectedBill.textContent = "";
+      }
+      if (meta.key === "electricity" && stats.projectedBill) {
         currentUsageHint.textContent = `기준 검침량 ${fmtNumber.format(stats.baseline.value)} ${unit}`;
         rateTierSummary.textContent = getRateTierSummary(stats.projectedBill);
       } else {
-        projectedBill.textContent = "";
         currentUsageHint.textContent = `매월 ${meta.resetDay}일 00시 자동 초기화`;
       }
       cycleText.textContent = `${formatShort(stats.cycleStart)} ~ ${formatShort(stats.cycleEnd)} · 최신 ${formatShort(stats.latestDate)}`;
@@ -2266,6 +2352,7 @@
         btn.classList.toggle("active", isActive);
         btn.setAttribute("aria-selected", String(isActive));
       });
+      updateRatePanelState();
       render();
     }
 
@@ -2456,20 +2543,19 @@
       setActiveUtility("electricity");
     }
 
-    bootstrap();
-
     // 요금 기준 패널 접기/펼치기 제어
     const rateToggleBtn = document.getElementById("rateToggleBtn");
-    const rateList = document.querySelector(".rate-list");
+    const rateLists = [...document.querySelectorAll(".rate-list[data-rate-utility]")];
     let isRateCollapsed = true;
 
     function updateRatePanelState() {
-      if (isRateCollapsed) {
-        rateList.classList.add("collapsed");
-        rateToggleBtn.textContent = "더보기";
-      } else {
-        rateList.classList.remove("collapsed");
-        rateToggleBtn.textContent = "접기";
+      rateLists.forEach((list) => {
+        const isActive = list.dataset.rateUtility === activeUtility;
+        list.hidden = !isActive;
+        list.classList.toggle("collapsed", isRateCollapsed);
+      });
+      if (rateToggleBtn) {
+        rateToggleBtn.textContent = isRateCollapsed ? "더보기" : "접기";
       }
     }
 
@@ -2479,6 +2565,7 @@
     });
 
     updateRatePanelState();
+    bootstrap();
   </script>
 </body>
 
