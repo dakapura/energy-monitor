@@ -788,6 +788,72 @@
       flex: none;
       width: auto;
     }
+
+    .utility-tabs {
+      display: inline-flex;
+      gap: 6px;
+      padding: 4px;
+      margin-bottom: 18px;
+      background: var(--panel);
+      border: 1px solid var(--line);
+      border-radius: 10px;
+      box-shadow: var(--shadow);
+    }
+
+    .utility-tab {
+      min-width: 78px;
+      height: 36px;
+      padding: 0 16px;
+      border: 0;
+      border-radius: 7px;
+      background: transparent;
+      color: var(--muted);
+      font-size: 14px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: background 0.15s ease, color 0.15s ease;
+    }
+
+    .utility-tab:hover {
+      color: var(--text);
+      background: var(--panel-soft);
+    }
+
+    .utility-tab.active {
+      background: var(--accent);
+      color: #ffffff;
+    }
+
+    .utility-tab.active[data-utility="gas"] {
+      background: #e8590c;
+    }
+
+    .utility-tab.active[data-utility="water"] {
+      background: #1971c2;
+    }
+
+    @media (max-width: 640px) {
+      .utility-tabs {
+        display: flex;
+        width: 100%;
+      }
+
+      .utility-tab {
+        flex: 1 1 0;
+      }
+    }
+
+    .app.auto-only .form-panel,
+    .app.auto-only .rate-panel,
+    .app.auto-only .table-panel,
+    .app.auto-only .toolbar,
+    .app.auto-only #projectedBill {
+      display: none !important;
+    }
+
+    .app.auto-only .records-container {
+      grid-template-columns: 1fr;
+    }
   </style>
 </head>
 
@@ -796,7 +862,7 @@
     <header>
       <div>
         <h1>Energy Monitor</h1>
-        <p class="subtitle">매월 10일 검침 초기화 기준으로 누적 사용량과 월 예상 사용량을 계산합니다.</p>
+        <p class="subtitle" id="subtitleText">매월 10일 검침 초기화 기준으로 누적 사용량과 월 예상 사용량을 계산합니다.</p>
       </div>
       <div class="toolbar">
         <button class="button" id="exportBtn" type="button" title="다운로드 폴더에 JSON 파일로 저장합니다.">⬇ 백업</button>
@@ -804,6 +870,12 @@
         <input class="file-input" id="importFile" type="file" accept="application/json">
       </div>
     </header>
+
+    <nav class="utility-tabs" role="tablist" aria-label="에너지원 선택">
+      <button type="button" class="utility-tab active" role="tab" aria-selected="true" data-utility="electricity">전기</button>
+      <button type="button" class="utility-tab" role="tab" aria-selected="false" data-utility="gas">가스</button>
+      <button type="button" class="utility-tab" role="tab" aria-selected="false" data-utility="water">수도</button>
+    </nav>
 
     <main>
       <section class="left-column">
@@ -957,6 +1029,66 @@
       window.location.hostname === '127.0.0.1' ||
       window.location.hostname.startsWith('192.168.');
 
+    const UTILITY_META = {
+      electricity: {
+        key: "electricity",
+        label: "전기",
+        unit: "kWh",
+        resetDay: 10,
+        autoOnly: false,
+        showBill: true,
+        lineColor: "#247348",
+        tooltipColor: "#8ce99a",
+        apiPath: "/api/kocom_readings",
+        staticPath: "./kocom_readings.json",
+        subtitleLocal: "매월 10일 검침 초기화 기준으로 누적 사용량과 월 예상 사용량을 계산합니다.",
+        subtitleRemote: "외부 접속 모드 (읽기 전용). 대시보드 조회 및 예측 요금만 확인 가능합니다."
+      },
+      gas: {
+        key: "gas",
+        label: "가스",
+        unit: "m³",
+        resetDay: 16,
+        autoOnly: true,
+        showBill: false,
+        lineColor: "#e8590c",
+        tooltipColor: "#ffa94d",
+        apiPath: "/api/kocom_gas",
+        staticPath: "./kocom_gas_readings.json",
+        subtitleLocal: "매월 16일 검침 초기화 기준으로 가스 누적 사용량 추이를 자동 수집합니다.",
+        subtitleRemote: "외부 접속 모드 (읽기 전용). 매월 16일 기준 가스 누적 사용량 추이를 확인합니다."
+      },
+      water: {
+        key: "water",
+        label: "수도",
+        unit: "m³",
+        resetDay: 10,
+        autoOnly: true,
+        showBill: false,
+        lineColor: "#1971c2",
+        tooltipColor: "#74c0fc",
+        apiPath: "/api/kocom_water",
+        staticPath: "./kocom_water_readings.json",
+        subtitleLocal: "매월 10일 검침 초기화 기준으로 수도 누적 사용량 추이를 자동 수집합니다.",
+        subtitleRemote: "외부 접속 모드 (읽기 전용). 매월 10일 기준 수도 누적 사용량 추이를 확인합니다."
+      }
+    };
+
+    let activeUtility = "electricity";
+    const kocomDataByUtility = { electricity: [], gas: [], water: [] };
+
+    function getCurrentMeta() {
+      return UTILITY_META[activeUtility];
+    }
+
+    function getActiveKocomReadings() {
+      return kocomDataByUtility[activeUtility] || [];
+    }
+
+    function getActiveManualReadings() {
+      return activeUtility === "electricity" ? readings : [];
+    }
+
     const STORAGE_KEY = "electric-meter-readings-v1";
     const MS_PER_DAY = 24 * 60 * 60 * 1000;
     const ELECTRIC_RATE = {
@@ -1023,6 +1155,10 @@
     const projectedBill = document.getElementById("projectedBill");
     const rateTierSummary = document.getElementById("rateTierSummary");
     const cycleText = document.getElementById("cycleText");
+    const appEl = document.querySelector(".app");
+    const subtitleText = document.getElementById("subtitleText");
+    const kocomTitle = document.getElementById("kocomTitle");
+    const utilityTabButtons = [...document.querySelectorAll(".utility-tab")];
 
     // crypto.randomUUID() 폴백: 구형 모바일 브라우저(iOS < 15.4, Android Chrome < 92) 호환
     function generateUUID() {
@@ -1076,27 +1212,38 @@
     async function saveReadings() {
       if (!isLocal) {
         console.warn("[-] 외부망(ReadOnly) 상태에서는 데이터 쓰기를 수행할 수 없습니다.");
-        return;
+        return false;
       }
       try {
-        await fetch("/api/readings", {
+        const res = await fetch("/api/readings", {
           method: "POST",
           headers: {
             "Content-Type": "application/json; charset=utf-8"
           },
           body: JSON.stringify(readings)
         });
+        if (!res.ok) {
+          let detail = `HTTP ${res.status}`;
+          try {
+            const errJson = await res.json();
+            if (errJson && errJson.error) detail = `${detail}: ${errJson.error}`;
+          } catch { }
+          throw new Error(detail);
+        }
+        return true;
       } catch (e) {
         console.error("[-] 서버 데이터 저장 실패:", e);
-        setNotice("서버 데이터 저장에 실패했습니다.", "error");
+        setNotice(`서버 데이터 저장에 실패했습니다. (${e.message || "네트워크 오류"})`, "error");
+        return false;
       }
     }
 
-    async function loadKocomReadings() {
+    async function loadUtilityKocomReadings(utilityKey) {
+      const meta = UTILITY_META[utilityKey];
       try {
         const url = isLocal
-          ? "/api/kocom_readings"
-          : `./kocom_readings.json?_t=${Date.now()}`;
+          ? meta.apiPath
+          : `${meta.staticPath}?_t=${Date.now()}`;
         const res = await fetch(url, isLocal ? { cache: "no-store" } : {
           headers: {
             "Cache-Control": "no-cache"
@@ -1106,11 +1253,24 @@
         if (!res.ok) throw new Error();
         const data = await res.json();
         if (Array.isArray(data)) {
-          kocomReadings = data.sort((a, b) => new Date(a.at) - new Date(b.at));
+          kocomDataByUtility[utilityKey] = data.sort((a, b) => new Date(a.at) - new Date(b.at));
+        } else {
+          kocomDataByUtility[utilityKey] = [];
         }
       } catch (e) {
-        kocomReadings = [];
+        kocomDataByUtility[utilityKey] = [];
       }
+      if (utilityKey === "electricity") {
+        kocomReadings = kocomDataByUtility.electricity;
+      }
+    }
+
+    async function loadKocomReadings() {
+      await Promise.all([
+        loadUtilityKocomReadings("electricity"),
+        loadUtilityKocomReadings("gas"),
+        loadUtilityKocomReadings("water")
+      ]);
       renderKocomTable();
       renderChart();
     }
@@ -1118,12 +1278,17 @@
     function renderKocomTable() {
       const wrap = document.getElementById("kocomWrap");
       if (!wrap) return;
-      if (!kocomReadings.length) {
+      const meta = getCurrentMeta();
+      const activeKocom = getActiveKocomReadings();
+      if (kocomTitle) {
+        kocomTitle.textContent = `자동 검침 (Kocom · ${meta.label})`;
+      }
+      if (!activeKocom.length) {
         wrap.innerHTML = '<div class="empty">기록이 없습니다.</div>';
         return;
       }
 
-      const rows = [...kocomReadings]
+      const rows = [...activeKocom]
         .reverse()
         .map((item) => {
           const date = new Date(item.at);
@@ -1131,7 +1296,7 @@
           return `
             <tr>
               <td>${displayTime}</td>
-              <td>${fmtNumber1.format(item.value)} kWh</td>
+              <td>${fmtNumber1.format(item.value)} ${meta.unit}</td>
             </tr>
           `;
         })
@@ -1167,30 +1332,38 @@
       return new Date(value);
     }
 
-    function getCycleStart(date) {
+    function getCycleStart(date, resetDay = getCurrentMeta().resetDay) {
       const year = date.getFullYear();
       const month = date.getMonth();
-      const thisMonthStart = new Date(year, month, 10, 0, 0, 0, 0);
+      const thisMonthStart = new Date(year, month, resetDay, 0, 0, 0, 0);
       if (date >= thisMonthStart) return thisMonthStart;
-      return new Date(year, month - 1, 10, 0, 0, 0, 0);
+      return new Date(year, month - 1, resetDay, 0, 0, 0, 0);
     }
 
-    function getCycleEnd(date) {
-      const start = getCycleStart(date);
-      return new Date(start.getFullYear(), start.getMonth() + 1, 10, 0, 0, 0, 0);
+    function getCycleEnd(date, resetDay = getCurrentMeta().resetDay) {
+      const start = getCycleStart(date, resetDay);
+      return new Date(start.getFullYear(), start.getMonth() + 1, resetDay, 0, 0, 0, 0);
     }
 
     function getPreviousReadingInCycle(latest) {
-      const cycleStart = getCycleStart(new Date(latest.at));
+      const cycleStart = getCycleStart(new Date(latest.at), 10);
       return [...readings]
         .reverse()
         .find((item) => item.id !== latest.id && new Date(item.at) < new Date(latest.at) && new Date(item.at) >= cycleStart);
     }
 
     function getBaseline(latest, explicitCycleStart = null) {
-      const cycleStart = explicitCycleStart || (latest ? getCycleStart(new Date(latest.at)) : getCycleStart(new Date()));
+      const resetDay = getCurrentMeta().resetDay;
+      const cycleStart = explicitCycleStart || (latest ? getCycleStart(new Date(latest.at), resetDay) : getCycleStart(new Date(), resetDay));
+      const activeManual = getActiveManualReadings();
+      if (!activeManual.length) {
+        return {
+          at: cycleStart,
+          value: 0
+        };
+      }
       const latestDate = latest ? new Date(latest.at) : new Date();
-      const previous = [...readings]
+      const previous = [...activeManual]
         .reverse()
         .find((item) => new Date(item.at) < cycleStart);
       if (previous) {
@@ -1200,7 +1373,7 @@
         };
       }
 
-      const firstInCycle = readings.find((item) => {
+      const firstInCycle = activeManual.find((item) => {
         const itemDate = new Date(item.at);
         return itemDate >= cycleStart && itemDate <= latestDate;
       });
@@ -1212,12 +1385,12 @@
     }
 
     function getUsageSinceCycleStart(item) {
-      const baseline = getBaseline(item);
+      const baseline = getBaseline(item, getCycleStart(new Date(item.at), 10));
       return Math.max(0, Number(item.value) - baseline.value);
     }
 
-    function getCycleKey(date) {
-      const start = getCycleStart(date);
+    function getCycleKey(date, resetDay = getCurrentMeta().resetDay) {
+      const start = getCycleStart(date, resetDay);
       return `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, "0")}`;
     }
 
@@ -1285,12 +1458,15 @@
     }
 
     function getMonthlySummaries() {
-      if (!readings.length && !kocomReadings.length) return [];
+      const activeManual = getActiveManualReadings();
+      const activeKocom = getActiveKocomReadings();
+      const meta = getCurrentMeta();
+      if (!activeManual.length && !activeKocom.length) return [];
 
       const groups = new Map();
 
-      // 1. 수동 검침 데이터 등록
-      readings.forEach((item) => {
+      // 1. 수동 검침 데이터 등록 (전기 전용)
+      activeManual.forEach((item) => {
         const itemDate = new Date(item.at);
         const key = getCycleKey(itemDate);
         if (!groups.has(key)) {
@@ -1304,8 +1480,8 @@
         groups.get(key).items.push(item);
       });
 
-      // 2. Kocom 자동 검침 데이터 등록 (수동 검침이 없는 주기도 열릴 수 있도록)
-      kocomReadings.forEach((point) => {
+      // 2. Kocom 자동 검침 데이터 등록
+      activeKocom.forEach((point) => {
         const ptDate = new Date(point.at);
         const key = getCycleKey(ptDate);
         if (!groups.has(key)) {
@@ -1339,7 +1515,7 @@
           const baseline = getBaseline(latestManual, group.cycleStart);
 
           // 해당 주기에 포함되는 Kocom 자동 검침 데이터 필터링
-          const kocomInCycle = kocomReadings.filter((point) => {
+          const kocomInCycle = activeKocom.filter((point) => {
             const ptDate = new Date(point.at);
             return ptDate >= group.cycleStart && ptDate <= group.cycleEnd;
           });
@@ -1365,8 +1541,8 @@
           const cycleDays = (group.cycleEnd - group.cycleStart) / MS_PER_DAY;
           const isInitialPhase = !hasData || elapsedDaysExact < 1.0;
           const projected = elapsedDaysExact > 0 ? (usage / elapsedDaysExact) * cycleDays : usage;
-          const projectedBill = calculateElectricBill(projected, group.cycleStart);
-          const measuredBill = calculateElectricBill(usage, group.cycleStart);
+          const projectedBill = meta.showBill ? calculateElectricBill(projected, group.cycleStart) : null;
+          const measuredBill = meta.showBill ? calculateElectricBill(usage, group.cycleStart) : null;
           const hasGap = elapsedDaysExact > 0 && elapsedDaysExact < (cycleDays - 0.25);
 
           return {
@@ -1391,14 +1567,17 @@
     }
 
     function getStats() {
-      if (!readings.length && !kocomReadings.length) return null;
+      const activeManual = getActiveManualReadings();
+      const activeKocom = getActiveKocomReadings();
+      const meta = getCurrentMeta();
+      if (!activeManual.length && !activeKocom.length) return null;
 
       const now = new Date();
       const cycleStart = getCycleStart(now);
       const cycleEnd = getCycleEnd(now);
 
-      // 이번 검침 주기에 해당하는 수동 검침
-      const manualInCycle = readings.filter((item) => {
+      // 이번 검침 주기에 해당하는 수동 검침 (전기 전용)
+      const manualInCycle = activeManual.filter((item) => {
         const itemDate = new Date(item.at);
         return itemDate >= cycleStart && itemDate <= cycleEnd;
       }).sort(sortByDate);
@@ -1409,7 +1588,7 @@
       const baseline = getBaseline(latestManual, cycleStart);
 
       // 이번 검침 주기에 해당하는 Kocom 자동 검침 데이터 필터링
-      const kocomInCycle = kocomReadings.filter((point) => {
+      const kocomInCycle = activeKocom.filter((point) => {
         const ptDate = new Date(point.at);
         return ptDate >= cycleStart && ptDate <= cycleEnd;
       });
@@ -1449,7 +1628,7 @@
         dailyByRead: elapsedDaysForRead > 0 ? usage / elapsedDaysForRead : 0,
         dailyByTime: elapsedDaysExact > 0 ? usage / elapsedDaysExact : 0,
         projected,
-        projectedBill: calculateElectricBill(projected, cycleStart),
+        projectedBill: meta.showBill ? calculateElectricBill(projected, cycleStart) : null,
         baseline,
         isKocom,
         hasData
@@ -1462,33 +1641,42 @@
     }
 
     function renderStats() {
+      const meta = getCurrentMeta();
+      const unit = meta.unit;
       const stats = getStats();
       if (!stats) {
-        dailyByRead.innerHTML = `- <span class="unit">kWh</span>`;
-        dailyByTime.innerHTML = `- <span class="unit">kWh</span>`;
-        currentUsage.innerHTML = `- <span class="unit">kWh</span>`;
+        dailyByRead.innerHTML = `- <span class="unit">${unit}</span>`;
+        dailyByTime.innerHTML = `- <span class="unit">${unit}</span>`;
+        currentUsage.innerHTML = `- <span class="unit">${unit}</span>`;
         currentUsageTitle.textContent = "누적사용량";
         projectedUsageTitle.textContent = "월 예상 사용량";
-        projectedUsage.innerHTML = `- <span class="unit">kWh</span>`;
-        projectedBill.textContent = "예상 전기요금 -";
-        currentUsageHint.textContent = "이번 검침 기간의 최신 기록";
-        rateTierSummary.textContent = "하계 300/450kWh, 기타 200/400kWh 누진";
-        cycleText.textContent = "기록을 입력하면 표시됩니다.";
+        projectedUsage.innerHTML = `- <span class="unit">${unit}</span>`;
+        projectedBill.textContent = meta.showBill ? "예상 전기요금 -" : "";
+        currentUsageHint.textContent = meta.autoOnly ? `매월 ${meta.resetDay}일 00시 자동 초기화` : "이번 검침 기간의 최신 기록";
+        if (meta.showBill) {
+          rateTierSummary.textContent = "하계 300/450kWh, 기타 200/400kWh 누진";
+        }
+        cycleText.textContent = meta.autoOnly ? "수집된 기록이 없습니다." : "기록을 입력하면 표시됩니다.";
         return;
       }
 
-      dailyByRead.innerHTML = `${fmtNumber.format(stats.dailyByRead)} <span class="unit">kWh</span>`;
-      dailyByTime.innerHTML = `${fmtNumber.format(stats.dailyByTime)} <span class="unit">kWh</span>`;
-      currentUsage.innerHTML = `${fmtNumber1.format(stats.usage)} <span class="unit">kWh</span>`;
+      dailyByRead.innerHTML = `${fmtNumber.format(stats.dailyByRead)} <span class="unit">${unit}</span>`;
+      dailyByTime.innerHTML = `${fmtNumber.format(stats.dailyByTime)} <span class="unit">${unit}</span>`;
+      currentUsage.innerHTML = `${fmtNumber1.format(stats.usage)} <span class="unit">${unit}</span>`;
       
-      const sourceColor = stats.isKocom ? 'var(--ok)' : (stats.hasData ? 'var(--accent)' : 'var(--muted)');
+      const sourceColor = stats.isKocom ? meta.lineColor : (stats.hasData ? 'var(--accent)' : 'var(--muted)');
       const sourceText = stats.isKocom ? '자동' : (stats.hasData ? '수동' : '대기');
       currentUsageTitle.innerHTML = `누적사용량 (${stats.elapsedFromCycleStart.toFixed(1)}일 · <span style="color: ${sourceColor}; font-weight: 700;">${sourceText}</span>)`;
       projectedUsageTitle.textContent = `월 예상 사용량 (${Math.round(stats.cycleDays)}일)`;
-      projectedUsage.innerHTML = `${fmtNumber1.format(stats.projected)} <span class="unit">kWh</span>`;
-      projectedBill.textContent = `예상 전기요금 ${fmtWon.format(stats.projectedBill.total)}원`;
-      currentUsageHint.textContent = `기준 검침량 ${fmtNumber.format(stats.baseline.value)} kWh`;
-      rateTierSummary.textContent = getRateTierSummary(stats.projectedBill);
+      projectedUsage.innerHTML = `${fmtNumber1.format(stats.projected)} <span class="unit">${unit}</span>`;
+      if (meta.showBill && stats.projectedBill) {
+        projectedBill.textContent = `예상 전기요금 ${fmtWon.format(stats.projectedBill.total)}원`;
+        currentUsageHint.textContent = `기준 검침량 ${fmtNumber.format(stats.baseline.value)} ${unit}`;
+        rateTierSummary.textContent = getRateTierSummary(stats.projectedBill);
+      } else {
+        projectedBill.textContent = "";
+        currentUsageHint.textContent = `매월 ${meta.resetDay}일 00시 자동 초기화`;
+      }
       cycleText.textContent = `${formatShort(stats.cycleStart)} ~ ${formatShort(stats.cycleEnd)} · 최신 ${formatShort(stats.latestDate)}`;
     }
 
@@ -1573,9 +1761,11 @@
     }
 
     function renderMonthlySummaries() {
+      const meta = getCurrentMeta();
+      const unit = meta.unit;
       const summaries = getMonthlySummaries();
       if (!summaries.length) {
-        monthlyList.innerHTML = '<div class="empty">기록을 입력하면 월별 사용량이 표시됩니다.</div>';
+        monthlyList.innerHTML = '<div class="empty">수집된 월별 사용량이 표시됩니다.</div>';
         return;
       }
 
@@ -1584,17 +1774,17 @@
         .map((summary) => {
           const isCurrent = summary.key === currentKey;
           
-          // 전월(과거 주기)이고 마지막 검침이 cycleEnd(10일 00시) 이전이라면 10일 00시 비례 환산치(projected)를 확정치로 채택
+          // 전월(과거 주기)이고 마지막 검침이 cycleEnd(검침일 00시) 이전이라면 비례 환산치(projected)를 확정치로 채택
           const isExactEndOfCycle = summary.elapsedDaysExact >= (summary.cycleDays - 0.01);
           const isEstimatedFinal = !isCurrent && summary.hasData && !isExactEndOfCycle;
           const finalUsage = isEstimatedFinal ? summary.projected : summary.usage;
-          const finalBill = isEstimatedFinal ? summary.projectedBill : summary.measuredBill;
+          const finalBill = meta.showBill ? (isEstimatedFinal ? summary.projectedBill : summary.measuredBill) : null;
 
           return `
           <article class="month-item ${isCurrent ? "current" : ""}">
             <div class="month-top">
               <div class="month-period">${formatCycleLabel(summary.cycleStart, summary.cycleEnd)}</div>
-              <div class="month-usage">${fmtNumber1.format(finalUsage)} kWh</div>
+              <div class="month-usage">${fmtNumber1.format(finalUsage)} ${unit}</div>
             </div>
             ${isCurrent ? (
               summary.isInitialPhase ? `
@@ -1605,17 +1795,24 @@
               ` : `
               <div class="month-proj-row">
                 <span class="proj-badge">월간 예상</span>
-                <span class="proj-val">${fmtNumber1.format(summary.projected)} kWh</span>
-                <span class="proj-fee">(${fmtWon.format(summary.projectedBill.total)}원)</span>
+                <span class="proj-val">${fmtNumber1.format(summary.projected)} ${unit}</span>
+                ${meta.showBill && summary.projectedBill ? `<span class="proj-fee">(${fmtWon.format(summary.projectedBill.total)}원)</span>` : ""}
               </div>
               `
-            ) : `
+            ) : (
+              meta.showBill && finalBill ? `
             <div class="month-proj-row quiet">
               <span class="proj-badge quiet">확정 요금</span>
               <span class="proj-val quiet">${fmtWon.format(finalBill.total)}원</span>
-              ${isEstimatedFinal ? `<span class="proj-sub-text" style="margin-left: 6px; font-size: 11px; color: var(--muted);">(10일 00시 환산)</span>` : ""}
+              ${isEstimatedFinal ? `<span class="proj-sub-text" style="margin-left: 6px; font-size: 11px; color: var(--muted);">(${meta.resetDay}일 00시 환산)</span>` : ""}
             </div>
-            `}
+            ` : `
+            <div class="month-proj-row quiet">
+              <span class="proj-badge quiet">주기 마감</span>
+              <span class="proj-val quiet">${fmtNumber1.format(finalUsage)} ${unit}</span>
+              ${isEstimatedFinal ? `<span class="proj-sub-text" style="margin-left: 6px; font-size: 11px; color: var(--muted);">(${meta.resetDay}일 00시 환산)</span>` : ""}
+            </div>
+            `)}
             <div class="month-meta">
               <span>${summary.hasData ? `최신 ${formatShort(summary.latestDate)} (${summary.isKocom ? "자동" : "수동"})` : "검침 대기 중"}</span>
             </div>
@@ -1640,13 +1837,17 @@
       ctx.clearRect(0, 0, width, height);
       chartHoverPoints = [];
 
+      const meta = getCurrentMeta();
       const stats = getStats();
       if (!stats) {
         drawEmptyChart(width, height);
         return;
       }
 
-      const cycleReadings = readings.filter((item) => {
+      const activeManual = getActiveManualReadings();
+      const activeKocom = getActiveKocomReadings();
+
+      const cycleReadings = activeManual.filter((item) => {
         const date = new Date(item.at);
         return date >= stats.cycleStart && date <= stats.cycleEnd;
       });
@@ -1654,7 +1855,7 @@
         { at: stats.cycleStart, usage: 0, source: false },
         ...cycleReadings.map((item) => ({ at: new Date(item.at), usage: getUsageSinceCycleStart(item), source: true }))
       ];
-      const kocomPointsInCycle = kocomReadings.filter((point) => {
+      const kocomPointsInCycle = activeKocom.filter((point) => {
         const ptDate = new Date(point.at);
         return ptDate >= stats.cycleStart && ptDate <= stats.cycleEnd;
       });
@@ -1665,11 +1866,16 @@
         1
       );
       // 범례가 몇 줄로 나뉘는지 미리 시뮬레이션하여 탑 패딩을 동적으로 가산
-      const simItems = [
-        { label: "누적사용량(수동)" },
-        { label: "Kocom사용량" },
-        { label: "예상 추세(시간반영)" }
-      ];
+      const simItems = meta.autoOnly
+        ? [
+          { label: `Kocom ${meta.label}사용량` },
+          { label: "예상 추세(시간반영)" }
+        ]
+        : [
+          { label: "누적사용량(수동)" },
+          { label: "Kocom사용량" },
+          { label: "예상 추세(시간반영)" }
+        ];
       ctx.font = "12px Segoe UI, Malgun Gothic, sans-serif";
       let legendLinesCount = 1;
       let simX = 58;
@@ -1720,7 +1926,7 @@
 
       // Kocom 실시간 사용량 그래프 그리기
       if (kocomPointsInCycle.length) {
-        ctx.strokeStyle = "#247348";
+        ctx.strokeStyle = meta.lineColor;
         ctx.lineWidth = 2.5;
         ctx.beginPath();
         const kocomPathPoints = [
@@ -1739,7 +1945,7 @@
           const x = xOf(new Date(point.at));
           const y = yOf(point.value);
           ctx.fillStyle = "#ffffff";
-          ctx.strokeStyle = "#247348";
+          ctx.strokeStyle = meta.lineColor;
           ctx.lineWidth = 1.5;
           ctx.beginPath();
           ctx.arc(x, y, 3.5, 0, Math.PI * 2);
@@ -1827,11 +2033,17 @@
     }
 
     function drawLegend(width, pad) {
-      const items = [
-        { color: "#0b7285", label: "누적사용량(수동)", dashed: false },
-        { color: "#247348", label: "Kocom사용량", dashed: false },
-        { color: "#d97706", label: "예상 추세(시간반영)", dashed: true }
-      ];
+      const meta = getCurrentMeta();
+      const items = meta.autoOnly
+        ? [
+          { color: meta.lineColor, label: `Kocom ${meta.label}사용량`, dashed: false },
+          { color: "#d97706", label: "예상 추세(시간반영)", dashed: true }
+        ]
+        : [
+          { color: "#0b7285", label: "누적사용량(수동)", dashed: false },
+          { color: meta.lineColor, label: "Kocom사용량", dashed: false },
+          { color: "#d97706", label: "예상 추세(시간반영)", dashed: true }
+        ];
 
       ctx.font = "12px Segoe UI, Malgun Gothic, sans-serif";
       ctx.textBaseline = "middle";
@@ -1890,6 +2102,7 @@
     }
 
     function drawAxisLabels(width, height, pad, stats) {
+      const meta = getCurrentMeta();
       ctx.fillStyle = "#60707f";
       ctx.font = "12px Segoe UI, Malgun Gothic, sans-serif";
       ctx.textBaseline = "top";
@@ -1898,11 +2111,12 @@
       ctx.textAlign = "right";
       ctx.fillText(`${stats.cycleEnd.getMonth() + 1}/${stats.cycleEnd.getDate()}`, width - pad.right, height - pad.bottom + 18);
       ctx.textAlign = "left";
-      ctx.fillText("kWh", 14, 12);
+      ctx.fillText(meta.unit, 14, 12);
     }
 
     function drawTooltip(activePoints, width, height) {
       if (!activePoints || !activePoints.length) return;
+      const meta = getCurrentMeta();
 
       ctx.save();
       // 가로 폭 측정 시에도 동일하게 굵은 폰트를 적용하여 측정 오차 방지
@@ -1910,7 +2124,7 @@
 
       const valueLines = activePoints.map((pt) => {
         const timeStr = formatMin(pt.at);
-        return `${timeStr}    ${fmtNumber.format(pt.usage)} kWh`;
+        return `${timeStr}    ${fmtNumber.format(pt.usage)} ${meta.unit}`;
       });
 
       // 미니 범례 원이 들어갈 공간(12px)을 감안하여 텍스트 너비 측정
@@ -1940,8 +2154,8 @@
 
       activePoints.forEach((pt, i) => {
         const isKocom = pt.type === "kocom";
-        const color = isKocom ? "#8ce99a" : "#4dadf7";
-        const dotColor = isKocom ? "#247348" : "#0b7285";
+        const color = isKocom ? meta.tooltipColor : "#4dadf7";
+        const dotColor = isKocom ? meta.lineColor : "#0b7285";
         const itemY = y + 10 + (i * 22) + 11; // 상하 패딩 10px + 줄 번호 * 22px + 텍스트 세로 중앙 오프셋 11px
 
         // 1. 미니 범례 원 (Indicator dot)
@@ -2028,10 +2242,36 @@
       renderStats();
       renderMonthlySummaries();
       renderTable();
+      renderKocomTable();
       renderChart();
       clearBtn.disabled = readings.length === 0;
       exportBtn.disabled = readings.length === 0;
     }
+
+    function setActiveUtility(utilityKey) {
+      if (!UTILITY_META[utilityKey]) return;
+      activeUtility = utilityKey;
+      activeChartPoints = [];
+      canvas.style.cursor = "default";
+      const meta = getCurrentMeta();
+
+      if (appEl) {
+        appEl.classList.toggle("auto-only", meta.autoOnly);
+      }
+      if (subtitleText) {
+        subtitleText.textContent = isLocal ? meta.subtitleLocal : meta.subtitleRemote;
+      }
+      utilityTabButtons.forEach((btn) => {
+        const isActive = btn.dataset.utility === utilityKey;
+        btn.classList.toggle("active", isActive);
+        btn.setAttribute("aria-selected", String(isActive));
+      });
+      render();
+    }
+
+    utilityTabButtons.forEach((btn) => {
+      btn.addEventListener("click", () => setActiveUtility(btn.dataset.utility));
+    });
 
     form.addEventListener("submit", async (event) => {
       event.preventDefault();
@@ -2049,15 +2289,21 @@
         return;
       }
 
-      if (editingId) {
+      const prevReadings = [...readings];
+      const wasEditing = Boolean(editingId);
+      if (wasEditing) {
         readings = readings.map((item) => item.id === editingId ? { ...item, at: at.toISOString(), value } : item);
-        setNotice("기록을 수정했습니다.", "good");
       } else {
         readings.push({ id: generateUUID(), at: at.toISOString(), value });
-        setNotice("기록을 저장했습니다.", "good");
       }
 
-      await saveReadings();
+      const savedOk = await saveReadings();
+      if (!savedOk) {
+        readings = prevReadings;
+        return;
+      }
+
+      setNotice(wasEditing ? "기록을 수정했습니다." : "기록을 저장했습니다.", "good");
       editingId = null;
       saveBtn.textContent = "저장";
       form.reset();
@@ -2089,8 +2335,13 @@
 
       if (deleteId) {
         if (!confirm("이 기록을 삭제할까요?")) return;
+        const prevReadings = [...readings];
         readings = readings.filter((reading) => reading.id !== deleteId);
-        await saveReadings();
+        const savedOk = await saveReadings();
+        if (!savedOk) {
+          readings = prevReadings;
+          return;
+        }
         setNotice("기록을 삭제했습니다.", "good");
         render();
       }
@@ -2098,8 +2349,13 @@
 
     clearBtn.addEventListener("click", async () => {
       if (!readings.length || !confirm("모든 기록을 삭제할까요?")) return;
+      const prevReadings = [...readings];
       readings = [];
-      await saveReadings();
+      const savedOk = await saveReadings();
+      if (!savedOk) {
+        readings = prevReadings;
+        return;
+      }
       editingId = null;
       form.reset();
       readingAt.value = toLocalInputValue(new Date());
@@ -2126,10 +2382,15 @@
         if (!Array.isArray(imported) || !imported.every(isValidReading)) {
           throw new Error("invalid");
         }
+        const prevReadings = [...readings];
         readings = imported
-          .map((item) => ({ id: item.id || crypto.randomUUID(), at: new Date(item.at).toISOString(), value: Number(item.value) }))
+          .map((item) => ({ id: item.id || generateUUID(), at: new Date(item.at).toISOString(), value: Number(item.value) }))
           .sort(sortByDate);
-        await saveReadings();
+        const savedOk = await saveReadings();
+        if (!savedOk) {
+          readings = prevReadings;
+          return;
+        }
         setNotice("백업 파일을 불러왔습니다.", "good");
         render();
       } catch {
@@ -2192,7 +2453,7 @@
       try {
         await loadKocomReadings();
       } catch { }
-      render();
+      setActiveUtility("electricity");
     }
 
     bootstrap();
